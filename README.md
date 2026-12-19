@@ -1,102 +1,102 @@
-# TruvaLens · Python analiz servisi
+# TruvaLens · Python Analysis Worker
 
 [![Worker contracts](https://github.com/alikorogluts/truvalens-worker/actions/workflows/ci.yml/badge.svg)](https://github.com/alikorogluts/truvalens-worker/actions/workflows/ci.yml)
 
 **Stack:** Python 3.11 · RabbitMQ 3.13 · Docker Compose  
-**Versiyon:** 3.0.0 | **Mimari:** Clean Architecture (Async Event-Driven)
+**Version:** 3.0.0 | **Architecture:** Clean Architecture (Async Event-Driven)
 
 ---
 
-## Genel Bakış
+## Overview
 
-Bu servis, `.NET Web API`'nin `analysis_queue`'ya koyduğu görevleri tüketir, dört analiz modülünü paralel çalıştırır ve sonuçları `result_queue`'ya yayınlar. HTTP sunucusu içermez — yalnızca RabbitMQ tabanlı asenkron worker'dır.
+This service consumes analysis tasks published by the .NET Web API to `analysis_queue`, runs four analysis modules in parallel, and publishes their results to `result_queue`. It does not host an HTTP server: it operates exclusively as an asynchronous, RabbitMQ-based background worker. The worker forms the image-analysis layer of the wider TruvaLens deepfake detection system.
 
 ```mermaid
 flowchart TD
-    Q[analysis_queue] --> D[Görseli indir]
+    Q[analysis_queue] --> D[Download image]
     D --> M[SwinV2 Tiny]
     D --> E[ELA]
     D --> F[FFT]
     D --> X[EXIF]
-    M --> R[Analiz sonucu]
+    M --> R[Analysis result]
     E --> R
     F --> R
     X --> R
     R --> T[result_queue]
-    T --> L[.NET sonuç dinleyicisi]
+    T --> L[.NET result listener]
 ```
 
-[API](https://github.com/alikorogluts/truvalens-api) · [Web istemcisi](https://github.com/alikorogluts/truvalens-web)
+[API](https://github.com/alikorogluts/truvalens-api) · [Web client](https://github.com/alikorogluts/truvalens-web)
 
-## Proje Yapısı (Clean Architecture)
+## Project structure (Clean Architecture)
 
 ```
 truvalens-worker/
 │
 ├── src/
 │   │
-│   ├── domain/                         ← İÇ KATMAN (hiçbir dışa bağımlılık yok)
+│   ├── domain/                         ← INNER LAYER (no external dependencies)
 │   │   ├── entities/
-│   │   │   ├── analysis_request.py     ← Gelen mesaj entity'si
-│   │   │   └── analysis_result.py      ← Çıkış entity'leri + AnalysisStatus enum
+│   │   │   ├── analysis_request.py     ← Incoming message entity
+│   │   │   └── analysis_result.py      ← Outgoing entities + AnalysisStatus enum
 │   │   └── interfaces/
-│   │       └── __init__.py             ← Tüm soyut sözleşmeler (ABC)
+│   │       └── __init__.py             ← All abstract contracts (ABC)
 │   │
-│   ├── application/                    ← İŞ KURALLARI KATMANI
+│   ├── application/                    ← BUSINESS LOGIC LAYER
 │   │   └── use_cases/
-│   │       └── analyze_image_use_case.py  ← Uçtan uca akışı yönetir
+│   │       └── analyze_image_use_case.py  ← Coordinates the end-to-end workflow
 │   │
-│   ├── infrastructure/                 ← DIŞ KATMAN (somut implementasyonlar)
+│   ├── infrastructure/                 ← OUTER LAYER (concrete implementations)
 │   │   ├── analysis/
-│   │   │   ├── ela_service.py          ← ELA analizi
-│   │   │   ├── fft_service.py          ← FFT analizi
-│   │   │   ├── metadata_service.py     ← EXIF analizi
-│   │   │   └── model_service.py        ← SwinV2 Tiny ve görsel katman
+│   │   │   ├── ela_service.py          ← ELA analysis
+│   │   │   ├── fft_service.py          ← FFT analysis
+│   │   │   ├── metadata_service.py     ← EXIF analysis
+│   │   │   └── model_service.py        ← SwinV2 Tiny and visualization layer
 │   │   ├── http/
-│   │   │   └── http_image_downloader.py  ← URL'den görsel indirir
+│   │   │   └── http_image_downloader.py  ← Downloads an image from its URL
 │   │   ├── messaging/
 │   │   │   └── rabbitmq.py             ← Consumer + Publisher (pika)
 │   │   └── orchestrator/
-│   │       └── parallel_analysis_orchestrator.py  ← ThreadPool paralel çalıştırıcı
+│   │       └── parallel_analysis_orchestrator.py  ← ThreadPool parallel executor
 │   │
-│   └── worker/                         ← GİRİŞ NOKTASI (Composition Root)
-│       ├── config.py                   ← Env değişkenlerini tek noktada toplar
-│       └── main.py                     ← DI bağlama + ana döngü
+│   └── worker/                         ← ENTRY POINT (Composition Root)
+│       ├── config.py                   ← Centralizes environment variables
+│       └── main.py                     ← Dependency injection wiring + main loop
 │
-├── benchmark.py                        ← RabbitMQ üzerinden performans testi
-├── healthcheck.py                      ← Docker HEALTHCHECK scripti
+├── benchmark.py                        ← Performance test through RabbitMQ
+├── healthcheck.py                      ← Docker HEALTHCHECK script
 ├── Dockerfile                          ← Multi-stage build
 ├── docker-compose.yml                  ← RabbitMQ + python-worker
-├── requirements.txt                    ← Minimal bağımlılıklar
-└── .env                                ← Ortam değişkenleri (örnek aşağıda)
+├── requirements.txt                    ← Minimal dependencies
+└── .env                                ← Environment variables (example below)
 ```
 
-### Bağımlılık Kuralı
+### Dependency rule
 
 ```
 Worker/Main → Application → Domain ← Infrastructure
 ```
 
-- **Domain** hiçbir dış pakete bağımlı değildir.  
-- **Application** yalnızca domain'e bağımlıdır.  
-- **Infrastructure** domain arayüzlerini implemente eder.  
-- **Worker/Main** (Composition Root) hepsini bir araya getirir.
+- **Domain** has no dependencies on external packages.  
+- **Application** depends only on the domain.  
+- **Infrastructure** implements domain interfaces.  
+- **Worker/Main** (Composition Root) wires the components together.
 
 ---
 
-## Kurulum
+## Getting started
 
-### Gereksinimler
+### Prerequisites
 
-| Araç        | Versiyon |
+| Tool        | Version  |
 |-------------|----------|
 | Docker      | 24+      |
 | Python      | 3.11+    |
 | RabbitMQ    | 3.13     |
 
-### Docker Compose ile çalıştırma
+### Run with Docker Compose
 
-Bu depo Python servisini ve RabbitMQ'yu içerir. [ASP.NET Core API](https://github.com/alikorogluts/truvalens-api) ayrı çalışır. Model ağırlıkları depoda bulunmaz.
+This repository contains the Python worker and RabbitMQ configuration. The [ASP.NET Core API](https://github.com/alikorogluts/truvalens-api) runs separately. Model weights are not included in the repository and must be provided separately.
 
 ```sh
 git clone https://github.com/alikorogluts/truvalens-worker.git
@@ -105,9 +105,9 @@ cp .env.example .env
 mkdir -p models
 ```
 
-1. Güvendiğin SwinV2 Tiny ağırlık dosyasını `models/best_swinv2.pth` konumuna yerleştir. [Compose](docker-compose.yml) bu klasörü konteynere salt okunur bağlar.
-2. `.env` içinde `RABBITMQ_USER` ve `RABBITMQ_PASS` için yeni geliştirme değerleri seç. API'yi aynı sunucu ve kuyruklara bağla. Yerel kullanımda `RABBITMQ_URL` tanımlıysa bağlantı ayarlarını kontrol et.
-3. RabbitMQ portlarını yalnızca güvendiğin geliştirme ortamında aç.
+1. Place a trusted SwinV2 Tiny weights file at `models/best_swinv2.pth`. [Compose](docker-compose.yml) mounts this directory into the container as read-only.
+2. Choose new development values for `RABBITMQ_USER` and `RABBITMQ_PASS` in `.env`. Configure the API to connect to the same broker and queues. When running locally, check the connection settings if `RABBITMQ_URL` is defined.
+3. Expose RabbitMQ ports only in a trusted development environment.
 
 ```sh
 docker compose up -d --build
@@ -115,11 +115,11 @@ docker compose ps
 docker compose logs --tail 50 python-worker
 ```
 
-Servisleri durdurmak ve kuyruk verilerini korumak için `docker compose down` kullan.
+Use `docker compose down` to stop the services while retaining queue data.
 
-### Yerel geliştirme
+### Local development
 
-Python 3.11 ortamında [bağımlılıkları](requirements.txt) kur. Yerel süreç için `MODEL_PATH` değerini bilgisayardaki dosyaya yönlendir.
+Install the [dependencies](requirements.txt) in a Python 3.11 environment. For the local worker process, point `MODEL_PATH` to the model file on your computer.
 
 ```sh
 python3 -m venv .venv
@@ -129,13 +129,13 @@ docker compose up -d rabbitmq
 MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 ```
 
-### Mesaj testleri
+### Message contract tests
 
-`python3 -m unittest discover -s tests -v` komutu giriş mesajlarını model ve RabbitMQ çalıştırmadan denetler. [Model servisi](src/infrastructure/analysis/model_service.py) sonuç görselini `_simple_overlay` ile oluşturur. `GradcamImageBase64` alanı geriye dönük uyumluluk için korunur. Görsel, modelin kararını açıklayan bir Grad-CAM haritası olarak yorumlanmamalıdır.
+The command `python3 -m unittest discover -s tests -v` validates incoming message contracts without running RabbitMQ or loading the model. The [model service](src/infrastructure/analysis/model_service.py) produces the result visualization with `_simple_overlay`. The `GradcamImageBase64` field is retained for backward compatibility. The visualization must not be interpreted as a genuine Grad-CAM explanation of the model's decision.
 
-## Mesaj Formatı
+## Message contracts
 
-### analysis_queue → Python Worker (Gelen)
+### analysis_queue → Python Worker (Incoming)
 
 ```json
 {
@@ -144,7 +144,9 @@ MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 }
 ```
 
-### result_queue → .NET BackgroundSvc (Çıkan — Başarı)
+### result_queue → .NET BackgroundSvc (Outgoing — Success)
+
+The example preserves the original response property names and localized diagnostic strings so that consumers can refer to the actual message contract.
 
 ```json
 {
@@ -165,7 +167,7 @@ MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 }
 ```
 
-### result_queue → .NET (Çıkan — Hata)
+### result_queue → .NET (Outgoing — Failure)
 
 ```json
 {
@@ -177,9 +179,9 @@ MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 
 ---
 
-## Test
+## Testing
 
-### 1. RabbitMQ UI'dan Manuel Test
+### 1. Manual test from the RabbitMQ management UI
 
 `http://localhost:15672` → **Queues** → `analysis_queue` → **Publish message**:
 
@@ -190,7 +192,9 @@ MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 }
 ```
 
-### 2. Beklenen Worker Log Çıktısı
+### 2. Expected worker log output
+
+The following sample illustrates the original localized runtime messages and the sequence of parallel tasks. The log text is kept unchanged as a troubleshooting reference.
 
 ```
 2024-01-15 10:23:01 [INFO] worker.main – [*] Dinleniyor → 'analysis_queue'
@@ -210,11 +214,13 @@ MODEL_PATH="$PWD/models/best_swinv2.pth" python -m src.worker.main
 python benchmark.py --n 5
 ```
 
-### 4. Yatay ölçeklendirme
+### 4. Horizontal scaling
 
-Compose tanımındaki sabit `container_name` birden fazla kopyaya engel olur. Ölçeklendirme denemesinden önce bu alanı worker servisinden kaldır ve her kopya için model belleğini hesaba kat.
+The fixed `container_name` in the Compose definition prevents multiple replicas. Before attempting horizontal scaling, remove this field from the worker service definition and account for the model memory required by each individual replica.
 
-## Production Önerileri
+## Production considerations
+
+The following snippets are recommendations for strengthening production queue handling, not a claim that every example is implemented in this version of the worker.
 
 ### Dead Letter Queue (DLX)
 
@@ -225,18 +231,18 @@ channel.queue_declare(
     arguments = {
         "x-dead-letter-exchange":    "dlx.direct",
         "x-dead-letter-routing-key": "analysis.failed",
-        "x-message-ttl":             86_400_000,  # 24 saat
+        "x-message-ttl":             86_400_000,  # 24 hours
     },
 )
 ```
 
-### Idempotency (.NET tarafı)
+### Idempotency (on the .NET side)
 
 ```sql
 UPDATE AnalysisResults
 SET    Status = 'Completed', ...
 WHERE  Id = @Id AND Status = 'Processing'
--- Yalnızca 'Processing' durumdayken güncelle
+-- Update only when the status is 'Processing'
 ```
 
 ### Retry Header
@@ -250,25 +256,25 @@ if retry_count >= 3:
 
 ---
 
-## Hata Giderme
+## Troubleshooting
 
 ```bash
-# Queue durumu
+# Queue status
 docker compose exec rabbitmq rabbitmqctl list_queues name messages consumers
 
-# Worker logları
+# Worker logs
 docker compose logs -f python-worker
 
-# Worker yeniden başlat
+# Restart worker
 docker compose restart python-worker
 
-# Temizlik
+# Stop services
 docker compose down
 ```
 
 ---
 
-## İletişim
+## Contact
 
-**Proje Sahipleri:** [alikorogluts](https://github.com/alikorogluts) · [cihanoren](https://github.com/cihanoren)  
-**Sorun Bildirme:** [GitHub Issues](https://github.com/alikorogluts/truvalens-worker/issues)
+**Project maintainers:** [alikorogluts](https://github.com/alikorogluts) · [cihanoren](https://github.com/cihanoren)  
+**Report an issue:** [GitHub Issues](https://github.com/alikorogluts/truvalens-worker/issues)
