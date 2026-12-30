@@ -9,7 +9,7 @@
 
 ## Overview
 
-This service consumes analysis tasks published by the .NET Web API to `analysis_queue`, runs four analysis modules in parallel, and publishes their results to `result_queue`. It does not host an HTTP server: it operates exclusively as an asynchronous, RabbitMQ-based background worker. The worker forms the image-analysis layer of the wider TruvaLens deepfake detection system.
+This service consumes analysis tasks published by the .NET Web API to `analysis_queue`, runs four analysis modules in parallel, and publishes their results to `result_queue`. It does not host an HTTP server: it operates exclusively as an asynchronous, RabbitMQ-based background worker. The worker forms the image-analysis layer of the wider TruvaLens graduation project for AI-generated image detection.
 
 ```mermaid
 flowchart TD
@@ -217,6 +217,19 @@ python benchmark.py --n 5
 ### 4. Horizontal scaling
 
 The fixed `container_name` in the Compose definition prevents multiple replicas. Before attempting horizontal scaling, remove this field from the worker service definition and account for the model memory required by each individual replica.
+
+### Check a deployment before interpreting scores
+
+Training notebooks assign real = 0 and fake = 1. The current service uses index 0 as its fake score. The filename alone cannot establish that the same checkpoint is deployed. Do not interpret a score as proof of authenticity or transfer training metrics to the live system.
+
+Use **trusted local files only** in the worker environment. Keep weights and labeled samples outside Git:
+
+```sh
+python check_checkpoint.py --weights /local/deployed.pth --reference /local/training.pth \
+  --real /local/camera.jpg --fake /local/generated.png
+```
+
+Provide multiple known examples per class. The script checks file identity, rejects identical images across labels, and prints both raw class probabilities using the worker preprocessing. A mismatch stops the check. Omitting the reference permits inspection only. Review provenance and label metadata before changing the service; a few predictions are not an evaluation set.
 
 ## Production considerations
 
