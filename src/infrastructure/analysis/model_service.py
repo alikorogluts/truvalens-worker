@@ -21,7 +21,7 @@ log = logging.getLogger("infrastructure.model_service")
 
 class ModelService(IModelService):
     """
-    PyTorch + timm SwinV2 deepfake detection service
+    SwinV2 Tiny inference for AI-generated image detection.
     """
 
     MODEL_PATH = os.getenv(
@@ -69,11 +69,8 @@ class ModelService(IModelService):
 
         log.info("✔ SwinV2 model hazır")
 
-    def analyze(self, image_bytes: bytes) -> ModelMetrics:
-        # Bytes -> PIL
-        pil_image = Image.open(
-            io.BytesIO(image_bytes)
-        ).convert("RGB")
+    def predict_probabilities(self, pil_image: Image.Image) -> tuple[float, float]:
+        """Return scores in checkpoint order, without assigning class labels."""
 
         # Preprocess
         img_np = np.array(pil_image)
@@ -84,8 +81,12 @@ class ModelService(IModelService):
             output = self.model(img_tensor)
             probs = torch.softmax(output, dim=1)[0]
 
-        # Alfabetik sıra: FAKE=0, REAL=1
-        fake_score = float(probs[0].item())
+        return float(probs[0].item()), float(probs[1].item())
+
+    def analyze(self, image_bytes: bytes) -> ModelMetrics:
+        # Preserve existing behavior until the deployed weights have been verified.
+        pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        fake_score = self.predict_probabilities(pil_image)[0]
 
         is_deepfake = fake_score >= 0.5
 
